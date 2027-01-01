@@ -4,6 +4,8 @@ import { detectLanguage, getPack } from "./lib/i18n";
 import { requestQuiz } from "./lib/quizApi";
 import { fetchQuizCount, incrementQuizCount } from "./lib/statsApi";
 import { generateFallbackQuiz } from "./lib/fallback";
+import { clearShareParam, readSharedQuiz } from "./lib/share";
+import { getShareLabels } from "./lib/i18n-share";
 import { SAMPLE_EN, SAMPLE_TR } from "./lib/samples";
 import { SetupScreen } from "./components/SetupScreen";
 import { QuizScreen } from "./components/QuizScreen";
@@ -16,14 +18,20 @@ type Screen = "setup" | "loading" | "quiz" | "result";
 const STATS_REFRESH_GAP_MS = 30_000;
 
 export default function App() {
+  // A link with ?q=... carries a whole quiz: it is decoded once, before the first render,
+  // so the quiz opens straight away with no notes and no API call.
+  const [shared] = useState(() => readSharedQuiz(window.location.search));
+
   const [notes, setNotes] = useState("");
   const [count, setCount] = useState(5);
-  const [screen, setScreen] = useState<Screen>("setup");
-  const [quiz, setQuiz] = useState<QuizQuestion[]>([]);
+  const [screen, setScreen] = useState<Screen>(shared.kind === "ok" ? "quiz" : "setup");
+  const [quiz, setQuiz] = useState<QuizQuestion[]>(shared.kind === "ok" ? shared.quiz : []);
   const [answers, setAnswers] = useState<(number | null)[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [quizLang, setQuizLang] = useState<LangCode>("en");
+  const [quizLang, setQuizLang] = useState<LangCode>(shared.kind === "ok" ? shared.lang : "en");
+  // True while the page was opened with a ?q= link that could not be read.
+  const [linkInvalid, setLinkInvalid] = useState(shared.kind === "invalid");
   // Global "total quizzes generated" from /api/stats; null until (and unless) the server answers.
   const [totalQuizzes, setTotalQuizzes] = useState<number | null>(null);
 
@@ -36,6 +44,11 @@ export default function App() {
   const applyTotal = useCallback((n: number) => {
     setTotalQuizzes((prev) => (prev === null ? n : Math.max(prev, n)));
   }, []);
+
+  // An unreadable ?q= is dropped from the address bar so a refresh does not repeat the error.
+  useEffect(() => {
+    if (shared.kind === "invalid") clearShareParam();
+  }, [shared]);
 
   // Load the counter on page load and refresh it when the visitor comes back to the tab.
   useEffect(() => {
@@ -67,6 +80,7 @@ export default function App() {
   const handleGenerate = async () => {
     const lang = detectLanguage(notes);
     const pack = getPack(lang);
+    setLinkInvalid(false);
     if (!notes.trim()) {
       setError(pack.ui.errorEmpty);
       return;
@@ -123,6 +137,7 @@ export default function App() {
   };
 
   const handleNewNotes = () => {
+    clearShareParam(); // leaving a shared quiz: a refresh should show the notes screen, not the quiz again
     setScreen("setup");
     setNotice(null);
     setError(null);
@@ -139,7 +154,7 @@ export default function App() {
             setNotes={setNotes}
             count={count}
             setCount={setCount}
-            error={error}
+            error={error ?? (linkInvalid ? getShareLabels(liveLang).shareInvalid : null)}
             loading={screen === "loading"}
             onGenerate={handleGenerate}
             onSampleTr={() => setNotes(SAMPLE_TR)}
@@ -163,6 +178,7 @@ export default function App() {
       {screen === "result" ? (
         <ResultScreen
           labels={quizLabels}
+          lang={quizLang}
           quiz={quiz}
           answers={answers}
           onAgain={handleAgain}

@@ -1,8 +1,11 @@
-import type { QuizQuestion, UiLabels } from "../lib/types";
+import type { LangCode, QuizQuestion, UiLabels } from "../lib/types";
+import { getShareLabels } from "../lib/i18n-share";
+import { ShareButton, ShareFallback, useShareLink } from "./ShareLink";
 import { cn } from "../utils/cn";
 
 interface Props {
   labels: UiLabels;
+  lang: LangCode;
   quiz: QuizQuestion[];
   answers: (number | null)[];
   onAgain: () => void;
@@ -11,6 +14,8 @@ interface Props {
 
 export function ResultScreen(p: Props) {
   const { labels: L, quiz, answers } = p;
+  const S = getShareLabels(p.lang);
+  const shareLink = useShareLink(quiz, p.lang);
   const score = answers.filter((a, i) => a === quiz[i].answerIndex).length;
   const pct = quiz.length > 0 ? score / quiz.length : 0;
   const message = pct >= 0.8 ? L.resultExcellent : pct >= 0.5 ? L.resultGood : L.resultKeep;
@@ -46,7 +51,7 @@ export function ResultScreen(p: Props) {
           </div>
           <h2 className="text-2xl font-bold text-slate-900">{L.resultTitle}</h2>
           <p className="text-sm text-slate-500">{message}</p>
-          <div className="mt-1 flex gap-3">
+          <div className="mt-1 flex flex-wrap justify-center gap-3">
             <button
               type="button"
               onClick={p.onAgain}
@@ -61,6 +66,10 @@ export function ResultScreen(p: Props) {
             >
               {L.newNotesBtn}
             </button>
+            <ShareButton labels={S} status={shareLink.status} onClick={shareLink.share} size="lg" />
+          </div>
+          <div className="w-full">
+            <ShareFallback labels={S} status={shareLink.status} url={shareLink.url} />
           </div>
         </div>
 

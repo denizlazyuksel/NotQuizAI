@@ -3,6 +3,13 @@ import type { QuizQuestion } from "./types";
 const ENDPOINT = "/api/generate-quiz";
 const CLIENT_TIMEOUT_MS = 45_000;
 
+/**
+ * Longest notes the AI endpoint accepts (mirrors MAX_NOTES_CHARS in api/generate-quiz.ts).
+ * Longer notes get HTTP 413 there and the quiz falls back to the built-in generator,
+ * so the setup screen warns about it up front.
+ */
+export const AI_NOTES_LIMIT = 30_000;
+
 function isQuizQuestion(v: unknown): v is QuizQuestion {
   if (!v || typeof v !== "object") return false;
   const q = v as Record<string, unknown>;

@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { QuizQuestion, UiLabels } from "../lib/types";
 import { langName } from "../lib/i18n";
 import type { LangCode } from "../lib/types";
+import { getShareLabels } from "../lib/i18n-share";
+import { ShareButton, ShareFallback, useShareLink } from "./ShareLink";
 import { cn } from "../utils/cn";
 
 interface Props {
@@ -22,6 +24,9 @@ export function QuizScreen(p: Props) {
   const [selected, setSelected] = useState<number | null>(null);
   const [showHint, setShowHint] = useState(false);
   const [answers, setAnswers] = useState<(number | null)[]>(Array(quiz.length).fill(null));
+
+  const S = getShareLabels(p.lang);
+  const shareLink = useShareLink(quiz, p.lang);
 
   const q = quiz[idx];
   const answered = selected !== null;
@@ -155,14 +160,17 @@ export function QuizScreen(p: Props) {
         )}
 
         {/* footer */}
-        <div className="mt-6 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={p.onQuit}
-            className="rounded-xl px-4 py-2.5 text-sm font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
-          >
-            ← {L.backBtn}
-          </button>
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={p.onQuit}
+              className="rounded-xl px-4 py-2.5 text-sm font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
+            >
+              ← {L.backBtn}
+            </button>
+            <ShareButton labels={S} status={shareLink.status} onClick={shareLink.share} />
+          </div>
           {answered && (
             <button
               type="button"
@@ -173,6 +181,7 @@ export function QuizScreen(p: Props) {
             </button>
           )}
         </div>
+        <ShareFallback labels={S} status={shareLink.status} url={shareLink.url} />
       </div>
     </div>
   );
