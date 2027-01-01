@@ -246,7 +246,7 @@ export function configuredProviders(env: Env): Provider[] {
     groq: () => {
       const key = env.GROQ_API_KEY?.trim();
       if (!key) return null;
-      const model = env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile";
+      const model = env.GROQ_MODEL?.trim() || "openai/gpt-oss-120b";
       return {
         id: "groq",
         model,
