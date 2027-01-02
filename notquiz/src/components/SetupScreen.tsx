@@ -4,10 +4,15 @@ import type { LangCode, UiLabels } from "../lib/types";
 import { langName } from "../lib/i18n";
 import { getUploadLabels } from "../lib/i18n-upload";
 import type { UploadLabels } from "../lib/i18n-upload";
+import { getV2Labels } from "../lib/i18n-v2";
+import type { V2Labels } from "../lib/i18n-v2";
 import { ExtractError, extractFromFile, fileKind } from "../lib/extractText";
-import type { ExtractErrorCode } from "../lib/extractText";
+import type { ExtractErrorCode, ExtractStage, VisualInfo } from "../lib/extractText";
 import { AI_NOTES_LIMIT } from "../lib/quizApi";
+import type { Difficulty } from "../lib/quizApi";
 import { cn } from "../utils/cn";
+
+const DIFFICULTIES: Difficulty[] = ["easy", "medium", "hard"];
 
 interface Props {
   labels: UiLabels;
@@ -16,6 +21,8 @@ interface Props {
   setNotes: Dispatch<SetStateAction<string>>;
   count: number;
   setCount: (v: number) => void;
+  difficulty: Difficulty;
+  setDifficulty: (v: Difficulty) => void;
   error: string | null;
   loading: boolean;
   onGenerate: () => void;
@@ -25,7 +32,7 @@ interface Props {
 
 /** What is being extracted right now (drives the spinner line). */
 interface Busy {
-  kind: "pdf" | "image";
+  kind: ExtractStage;
   index: number;
   total: number;
 }
@@ -34,7 +41,7 @@ interface Busy {
  * Outcome of the last upload. Stored as a code, not as text, so the message is
  * rendered in whatever language the UI has switched to after the notes arrived.
  */
-type UploadResult = { ok: true } | { ok: false; code: ExtractErrorCode; maxMb?: number };
+type UploadResult = { ok: true; visual?: VisualInfo } | { ok: false; code: ExtractErrorCode; maxMb?: number };
 
 function errorText(U: UploadLabels, r: { code: ExtractErrorCode; maxMb?: number }): string {
   switch (r.code) {
@@ -53,6 +60,22 @@ function errorText(U: UploadLabels, r: { code: ExtractErrorCode; maxMb?: number 
   }
 }
 
+function busyText(U: UploadLabels, V: V2Labels, kind: ExtractStage): string {
+  if (kind === "pdf") return U.extractingPdf;
+  if (kind === "figures") return V.readingFigures;
+  return U.extractingImage;
+}
+
+/** Status lines about diagrams/figures for a successfully read PDF. */
+function visualLines(V: V2Labels, v: VisualInfo | undefined): { tone: "ok" | "warn"; text: string }[] {
+  if (!v) return [];
+  const lines: { tone: "ok" | "warn"; text: string }[] = [];
+  if (v.status === "added") lines.push({ tone: "ok", text: V.figuresAdded });
+  if (v.status === "unavailable") lines.push({ tone: "warn", text: V.figuresUnavailable });
+  if (v.pagesRead > 0 && v.totalPages > v.pagesRead) lines.push({ tone: "warn", text: V.pagesLimited(v.pagesRead, v.totalPages) });
+  return lines;
+}
+
 function Spinner({ className }: { className?: string }) {
   return (
     <svg className={cn("h-4 w-4 animate-spin", className)} viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -65,12 +88,15 @@ function Spinner({ className }: { className?: string }) {
 export function SetupScreen(p: Props) {
   const { labels: L } = p;
   const U = getUploadLabels(p.lang);
+  const V = getV2Labels(p.lang);
   const fileInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<Busy | null>(null);
   const [result, setResult] = useState<UploadResult | null>(null);
 
   const extracting = busy !== null;
   const tooLong = p.notes.length > AI_NOTES_LIMIT;
+
+  const difficultyLabel = (d: Difficulty): string => (d === "easy" ? V.easy : d === "hard" ? V.hard : V.medium);
 
   const handleFiles = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
@@ -80,6 +106,7 @@ export function SetupScreen(p: Props) {
     setResult(null);
     let added = 0;
     let failure: UploadResult | null = null;
+    let visual: VisualInfo | undefined;
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
@@ -88,11 +115,15 @@ export function SetupScreen(p: Props) {
         failure = { ok: false, code: "unsupported" };
         continue;
       }
-      if (kind !== "text") setBusy({ kind, index: i + 1, total: files.length });
+      const index = i + 1;
+      const total = files.length;
+      if (kind !== "text") setBusy({ kind: kind === "pdf" ? "pdf" : "image", index, total });
       try {
-        const text = await extractFromFile(file, kind);
+        const extracted = await extractFromFile(file, kind, (stage) => setBusy({ kind: stage, index, total }));
         // Never overwrite what is already there: extracted text is appended below existing notes.
+        const text = extracted.text;
         p.setNotes((prev) => (prev.trim() ? `${prev.replace(/\s+$/, "")}\n\n${text}` : text));
+        if (extracted.visual) visual = extracted.visual;
         added++;
       } catch (err) {
         failure =
@@ -103,7 +134,7 @@ export function SetupScreen(p: Props) {
     }
 
     setBusy(null);
-    setResult(failure ?? (added > 0 ? { ok: true } : null));
+    setResult(failure ?? (added > 0 ? { ok: true, visual } : null));
   };
 
   return (
@@ -191,15 +222,30 @@ export function SetupScreen(p: Props) {
             <p className="mt-3 flex items-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-sm font-medium text-violet-800">
               <Spinner className="shrink-0 text-violet-600" />
               <span>
-                {busy.kind === "pdf" ? U.extractingPdf : U.extractingImage}
+                {busyText(U, V, busy.kind)}
                 {busy.total > 1 ? ` (${busy.index}/${busy.total})` : ""}
               </span>
             </p>
           )}
           {!busy && result?.ok === true && (
-            <p className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-              {U.extractedReview}
-            </p>
+            <>
+              <p className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                {U.extractedReview}
+              </p>
+              {visualLines(V, result.visual).map((line) => (
+                <p
+                  key={line.text}
+                  className={cn(
+                    "mt-2 rounded-xl border px-3 py-2 text-xs",
+                    line.tone === "ok"
+                      ? "border-emerald-200 bg-emerald-50/60 text-emerald-800"
+                      : "border-amber-200 bg-amber-50 text-amber-800",
+                  )}
+                >
+                  {line.text}
+                </p>
+              ))}
+            </>
           )}
           {!busy && result?.ok === false && (
             <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
@@ -208,28 +254,63 @@ export function SetupScreen(p: Props) {
           )}
         </div>
 
-        <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <div className="mb-1.5 text-sm font-semibold text-slate-700">{L.countLabel}</div>
-            <div className="flex gap-1.5">
-              {[3, 5, 8, 10].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  aria-pressed={p.count === n}
-                  onClick={() => p.setCount(n)}
-                  className={cn(
-                    "h-9 w-9 rounded-lg text-sm font-semibold transition",
-                    p.count === n
-                      ? "bg-violet-600 text-white shadow-md shadow-violet-200"
-                      : "border border-slate-200 bg-white text-slate-600 hover:border-violet-300 hover:text-violet-700",
-                  )}
-                >
-                  {n}
-                </button>
-              ))}
+        <div className="mt-6 flex flex-wrap items-end justify-between gap-5">
+          <div className="flex flex-wrap items-end gap-6">
+            {/* difficulty */}
+            <div>
+              <div id="difficulty-label" className="mb-1.5 text-sm font-semibold text-slate-700">
+                {V.difficultyLabel}
+              </div>
+              <div
+                role="radiogroup"
+                aria-labelledby="difficulty-label"
+                className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1"
+              >
+                {DIFFICULTIES.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    role="radio"
+                    aria-checked={p.difficulty === d}
+                    data-testid={`difficulty-${d}`}
+                    onClick={() => p.setDifficulty(d)}
+                    className={cn(
+                      "rounded-lg px-3.5 py-1.5 text-sm font-semibold transition",
+                      p.difficulty === d
+                        ? "bg-white text-violet-700 shadow-sm ring-1 ring-violet-200"
+                        : "text-slate-500 hover:text-slate-700",
+                    )}
+                  >
+                    {difficultyLabel(d)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* question count */}
+            <div>
+              <div className="mb-1.5 text-sm font-semibold text-slate-700">{L.countLabel}</div>
+              <div className="flex gap-1.5">
+                {[3, 5, 8, 10].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={p.count === n}
+                    onClick={() => p.setCount(n)}
+                    className={cn(
+                      "h-9 w-9 rounded-lg text-sm font-semibold transition",
+                      p.count === n
+                        ? "bg-violet-600 text-white shadow-md shadow-violet-200"
+                        : "border border-slate-200 bg-white text-slate-600 hover:border-violet-300 hover:text-violet-700",
+                    )}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
+
           <button
             type="button"
             onClick={p.onGenerate}

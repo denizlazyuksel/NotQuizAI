@@ -155,7 +155,8 @@ export async function extractPdfText(
 ): Promise<string> {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl(pdfjs.version);
-  const task = pdfjs.getDocument({ data: new Uint8Array(data), isEvalSupported: false });
+  // pdf.js takes ownership of the bytes it is given: hand it a copy so the caller's buffer stays usable.
+  const task = pdfjs.getDocument({ data: new Uint8Array(data.slice(0)), isEvalSupported: false });
   try {
     const doc = await task.promise;
     return await extractTextFromDocument(doc, onPage);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LangCode, QuizQuestion } from "./lib/types";
 import { detectLanguage, getPack } from "./lib/i18n";
 import { requestQuiz } from "./lib/quizApi";
+import type { Difficulty } from "./lib/quizApi";
 import { fetchQuizCount, incrementQuizCount } from "./lib/statsApi";
 import { generateFallbackQuiz } from "./lib/fallback";
 import { clearShareParam, readSharedQuiz } from "./lib/share";
@@ -24,6 +25,7 @@ export default function App() {
 
   const [notes, setNotes] = useState("");
   const [count, setCount] = useState(5);
+  const [difficulty, setDifficulty] = useState<Difficulty>("medium");
   const [screen, setScreen] = useState<Screen>(shared.kind === "ok" ? "quiz" : "setup");
   const [quiz, setQuiz] = useState<QuizQuestion[]>(shared.kind === "ok" ? shared.quiz : []);
   const [answers, setAnswers] = useState<(number | null)[]>([]);
@@ -95,7 +97,7 @@ export default function App() {
 
     // 1) AI generation through our own server endpoint (keys live on the server).
     try {
-      questions = await requestQuiz(notes, n);
+      questions = await requestQuiz(notes, n, difficulty);
     } catch (e) {
       console.warn("AI quiz endpoint unavailable, using the built-in generator:", e);
     }
@@ -154,6 +156,8 @@ export default function App() {
             setNotes={setNotes}
             count={count}
             setCount={setCount}
+            difficulty={difficulty}
+            setDifficulty={setDifficulty}
             error={error ?? (linkInvalid ? getShareLabels(liveLang).shareInvalid : null)}
             loading={screen === "loading"}
             onGenerate={handleGenerate}

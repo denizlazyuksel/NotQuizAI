@@ -34,14 +34,17 @@ function isQuizQuestion(v: unknown): v is QuizQuestion {
  * Throws if the endpoint is missing, fails, or returns anything unexpected, so
  * the caller can fall back to the built-in generator.
  */
-export async function requestQuiz(notes: string, count: number): Promise<QuizQuestion[]> {
+/** Difficulty levels offered on the setup screen (also sent to the server). */
+export type Difficulty = "easy" | "medium" | "hard";
+
+export async function requestQuiz(notes: string, count: number, difficulty: Difficulty = "medium"): Promise<QuizQuestion[]> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), CLIENT_TIMEOUT_MS);
   try {
     const res = await fetch(ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ notes, count }),
+      body: JSON.stringify({ notes, count, difficulty }),
       signal: controller.signal,
     });
     if (!res.ok) throw new Error(`${ENDPOINT} responded with HTTP ${res.status}`);
